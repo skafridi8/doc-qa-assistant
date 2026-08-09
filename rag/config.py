@@ -35,6 +35,19 @@ TOP_K = int(os.getenv("TOP_K", "5"))
 
 # Similarity floor. If the best-matching chunk scores below this, the question is
 # treated as unanswerable from the corpus and we abstain *without* calling the LLM.
+#
+# Calibrated against the corpus, not guessed. Measured top-1 scores:
+#   answerable questions           0.53 - 0.75
+#   off-domain ("capital of France", "chocolate cake")   0.07 - 0.11
+#   gibberish                      ~0.24
+#   on-topic but unanswerable ("Meridian's stock price") ~0.47
+#
+# So 0.25 cleanly separates off-domain from answerable, but deliberately does NOT
+# try to catch that last category -- an unanswerable question phrased in company
+# vocabulary retrieves company-flavoured chunks and always will. Catching those is
+# the prompt-level grounding instruction's job (see rag/generate.py). Raising this
+# threshold to cover them would start rejecting legitimate questions, which is the
+# worse failure. Two layers, each doing what it is actually good at.
 MIN_RELEVANCE = float(os.getenv("MIN_RELEVANCE", "0.25"))
 
 # --- Guardrails ---------------------------------------------------------------
