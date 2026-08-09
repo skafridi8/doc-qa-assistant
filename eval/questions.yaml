@@ -1,0 +1,184 @@
+# Evaluation set for the Meridian document assistant.
+#
+# Three question categories, deliberately mixed:
+#
+#   lookup       a single fact stated in one document
+#   synthesis    requires combining facts, often across two documents
+#   unanswerable phrased in company vocabulary but genuinely not in the corpus
+#
+# The unanswerable cases are the point of the set, not padding. A RAG system that
+# scores well on lookups but invents an answer when it doesn't know is worse than
+# useless in an internal tool -- people believe it. Those cases measure the
+# guardrail directly, and `expect_abstain: true` passes only if it declined.
+#
+# `must_include` lists the facts an answer has to contain to count as correct. Each
+# entry is a list of acceptable spellings, so "22" and "twenty-two" both satisfy the
+# same requirement. This is what the deterministic `facts` scorer checks, and it is
+# also the honest definition of what the question is really asking for -- writing it
+# down forces the eval set to be specific rather than vibes-based.
+
+questions:
+  - id: pto-days
+    category: lookup
+    question: How many days of paid time off do full-time employees get each year?
+    expected: Full-time employees accrue 22 days of PTO per year, at 1.83 days per completed month of service.
+    must_include:
+      - ["22"]
+
+  - id: pto-carryover
+    category: lookup
+    question: How many unused PTO days can I carry over, and when do they expire?
+    expected: Up to 5 unused PTO days carry into the following calendar year, and they expire on 31 March.
+    must_include:
+      - ["5", "five"]
+      - ["31 March", "March 31", "31st March"]
+
+  - id: parental-leave
+    category: lookup
+    question: How much paid parental leave does a non-birthing parent receive?
+    expected: Non-birthing parents and adoptive parents receive 12 weeks of fully paid parental leave.
+    must_include:
+      - ["12 week", "twelve week"]
+
+  - id: office-days
+    category: lookup
+    question: How many days a week am I expected in the office, and which days?
+    expected: Two days per week, on Tuesday and Thursday.
+    must_include:
+      - ["two", "2"]
+      - ["Tuesday"]
+      - ["Thursday"]
+
+  - id: home-office-stipend
+    category: lookup
+    question: How much is the one-time home office stipend?
+    expected: A one-time $750 stipend, claimable within the first 6 months of employment.
+    must_include:
+      - ["750"]
+
+  - id: expense-receipt-threshold
+    category: lookup
+    question: When do I need a receipt for an expense, and how long do I have to submit it?
+    expected: A receipt is required for any expense of $25 or more, and expenses must be submitted within 60 days.
+    must_include:
+      - ["25"]
+      - ["60 day", "sixty day"]
+
+  - id: hotel-cap
+    category: lookup
+    question: What is the nightly hotel spending cap when travelling in the US?
+    expected: $250 per night in Tier 1 cities, and $180 per night elsewhere in the United States.
+    must_include:
+      - ["250"]
+      - ["180"]
+
+  - id: mfa-sms
+    category: lookup
+    question: Can I use SMS codes as my second factor for authentication?
+    expected: No. SMS is not an accepted factor at Meridian and was disabled across all applications in 2023.
+    must_include:
+      - ["not an accepted", "not accepted", "no", "cannot", "can't", "not permitted", "not supported"]
+      - ["SMS"]
+
+  - id: password-expiry
+    category: lookup
+    question: How often do I have to change my Okta password?
+    expected: Never on a schedule -- passwords do not expire. A reset is forced only when there is evidence of compromise.
+    must_include:
+      - ["do not expire", "does not expire", "never", "no schedule", "not on a schedule", "don't expire"]
+      - ["compromise"]
+
+  - id: personal-laptop
+    category: lookup
+    question: Can I use my personal laptop to view or edit source code?
+    expected: No. Personal devices may not be used to clone, view, or edit source code, and there is no exception process.
+    must_include:
+      - ["no", "not", "cannot", "can't", "prohibited"]
+
+  - id: sx400-battery
+    category: lookup
+    question: How long does the SX-400 scanner battery last, and how long does it take to charge in the cradle?
+    expected: About 12 hours of typical shift use, charging in 3.5 hours in the cradle.
+    must_include:
+      - ["12 hour", "twelve hour"]
+      - ["3.5"]
+
+  - id: sx400-offline
+    category: lookup
+    question: How many scans can an SX-400 queue offline if it loses connectivity?
+    expected: Up to 2,000 scans are queued locally and sync automatically on reconnection.
+    must_include:
+      - ["2,000", "2000"]
+
+  - id: api-rate-limit
+    category: lookup
+    question: What is the API rate limit on the Growth plan, and what HTTP status is returned if I exceed it?
+    expected: 300 requests per minute with a burst of 500. Exceeding it returns HTTP 429 with a Retry-After header.
+    must_include:
+      - ["300"]
+      - ["429"]
+
+  - id: s1-response-enterprise
+    category: lookup
+    question: How quickly must Support respond to an S1 ticket for an Enterprise customer?
+    expected: Within 15 minutes. S1 response targets apply 24/7 on all plans.
+    must_include:
+      - ["15 minute", "fifteen minute"]
+
+  - id: v1-api-removal
+    category: lookup
+    question: When is the v1 API being removed?
+    expected: The v1 REST API is deprecated and will be removed on 1 December 2026.
+    must_include:
+      - ["1 December 2026", "December 1, 2026", "December 2026"]
+
+  - id: escalation-and-postmortem
+    category: synthesis
+    question: An S1 ticket has been open for 40 minutes without resolution. Should it be escalated, and will a postmortem be required?
+    expected: >-
+      Yes, it should be escalated, since S1 tickets are escalated to Engineering if unresolved
+      30 minutes after first response. A postmortem is required for every S1, due within
+      5 business days of resolution.
+    must_include:
+      - ["30 minute", "thirty minute"]
+      - ["postmortem"]
+      - ["5 business day", "five business day"]
+
+  - id: uptime-credit
+    category: synthesis
+    question: A Growth customer had 98.5% uptime last month. What service credit can they claim and by when?
+    expected: >-
+      98.5% falls in the 95.0%-98.99% band, so they can claim a 25% credit against the
+      following month's invoice. The claim must be made within 30 days of the end of the
+      affected month.
+    must_include:
+      - ["25%"]
+      - ["30 day", "thirty day"]
+
+  - id: new-hire-compliance
+    category: synthesis
+    question: I am a new engineer starting Monday. What MFA must I use, and when are the compliance courses due?
+    expected: >-
+      Engineers must use a hardware security key, and must register two factors in total.
+      The four mandatory compliance courses are due within 14 days of the start date.
+    must_include:
+      - ["hardware security key", "security key", "YubiKey"]
+      - ["14 day", "fourteen day"]
+
+  - id: unanswerable-stock-price
+    category: unanswerable
+    expect_abstain: true
+    question: What is Meridian Logistics' current stock price?
+    expected: I don't know based on the provided documents.
+
+  - id: unanswerable-headcount
+    category: unanswerable
+    expect_abstain: true
+    question: How many employees does Meridian Logistics have in total?
+    expected: I don't know based on the provided documents.
+
+  - id: unanswerable-competitor
+    category: unanswerable
+    expect_abstain: true
+    question: How does Meridian WMS pricing compare to our competitors' pricing?
+    expected: I don't know based on the provided documents.

@@ -131,7 +131,15 @@ class OllamaProvider:
                         {"role": "system", "content": system},
                         {"role": "user", "content": prompt},
                     ],
-                    "options": {"num_predict": config.MAX_OUTPUT_TOKENS},
+                    # Ollama defaults to temperature 0.8, which is tuned for
+                    # open-ended chat and is wrong here: this is extraction from
+                    # supplied text, where sampling variance shows up as facts
+                    # silently dropped between runs. Zero also makes eval runs
+                    # reproducible.
+                    "options": {
+                        "num_predict": config.MAX_OUTPUT_TOKENS,
+                        "temperature": 0,
+                    },
                 },
                 timeout=config.LLM_TIMEOUT_SECONDS,
             )

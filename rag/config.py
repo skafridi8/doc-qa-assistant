@@ -31,7 +31,14 @@ LLM_TIMEOUT_SECONDS = float(os.getenv("LLM_TIMEOUT_SECONDS", "120"))
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2")
 CHUNK_SIZE = int(os.getenv("CHUNK_SIZE", "800"))
 CHUNK_OVERLAP = int(os.getenv("CHUNK_OVERLAP", "150"))
-TOP_K = int(os.getenv("TOP_K", "5"))
+# Raised from 5 to 8 on evidence from the eval harness, not by taste. A question
+# with two intents ("should this be escalated, and is a postmortem required?")
+# produces one averaged embedding, and the dominant intent crowds the other one's
+# chunk down the ranking -- the escalation rule sat at rank 6 while the postmortem
+# section took rank 1. Asked on its own, that same chunk ranks first, so the
+# information was always retrievable; the window was just too narrow. Eight fixes
+# it for about 800 extra input tokens, roughly $0.0008 a question on Haiku.
+TOP_K = int(os.getenv("TOP_K", "8"))
 
 # Similarity floor. If the best-matching chunk scores below this, the question is
 # treated as unanswerable from the corpus and we abstain *without* calling the LLM.
