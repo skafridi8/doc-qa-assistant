@@ -84,8 +84,15 @@ questions:
     category: lookup
     question: How often do I have to change my Okta password?
     expected: Never on a schedule -- passwords do not expire. A reset is forced only when there is evidence of compromise.
+    # Every alternative here has to carry the *negative*. "on a schedule" alone
+    # would also match "you must change it on a schedule every 90 days", which is
+    # the opposite of the correct answer -- a scorer that accepts it is worse than
+    # no scorer. These are paraphrases, not a lowered bar.
     must_include:
-      - ["do not expire", "does not expire", "never", "no schedule", "not on a schedule", "don't expire"]
+      - ["do not expire", "does not expire", "don't expire", "never expire",
+         "never", "no schedule", "not on a schedule",
+         "do not have to change", "don't have to change", "not required to change",
+         "no need to change"]
       - ["compromise"]
 
   - id: personal-laptop

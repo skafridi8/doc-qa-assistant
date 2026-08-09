@@ -48,18 +48,34 @@ Ask a question in plain English. The assistant:
 5. **Logs everything** — question, retrieved chunks and their scores, answer,
    latency, token counts — to a local SQLite table.
 
-```
-You:  An S1 ticket has been open for 40 minutes without resolution.
-      Should it be escalated, and will a postmortem be required?
+A real exchange, copied from a live run against Claude Haiku 4.5:
 
-Bot:  Yes. S1 tickets are escalated to Engineering if unresolved 30 minutes
-      after first response [6]. A postmortem is required for every S1, due
-      within 5 business days of resolution [1].
+```
+You:  An S1 ticket has been open 40 minutes. Should it be escalated
+      and is a postmortem required?
+
+Bot:  **Should it be escalated?**
+      Yes. [5] states: "Escalate to Engineering when any of the following is
+      true: The issue is S1 and not resolved within 30 minutes of first
+      response." Since the ticket has been open 40 minutes, it exceeds the
+      30-minute threshold and should be escalated.
+
+      **Is a postmortem required?**
+      I don't know based on the provided documents. A postmortem is required
+      for "every S1 and for any incident affecting more than one customer" [1],
+      but the context blocks do not specify whether this particular ticket
+      affects one customer or multiple.
 
       Sources (2 cited of 8 retrieved)
-      [6] support-escalation-runbook.md › When to escalate     0.383
-      [1] support-escalation-runbook.md › After resolution     0.733
+      [5] support-escalation-runbook.md › When to escalate     0.386
+      [1] support-escalation-runbook.md › After resolution     0.685
+      1,512 in / 157 out tokens · 12.5s
 ```
+
+Note what it did on the second half: rather than assert a postmortem was required,
+it answered the part the documents support, quoted the exact clause, and named the
+missing fact. That is the grounding prompt's partial-answer rule working — and it
+is the behaviour that makes an internal tool trustworthy.
 
 ```
 You:  What is Meridian Logistics' current stock price?
@@ -144,31 +160,36 @@ grounding prompt instead. Two layers, each doing what it is actually good at.
 
 ## Results
 
-From the committed report in [`eval/reports/`](eval/reports/), 21 questions:
+Two committed reports in [`eval/reports/`](eval/reports/), both run against the
+default configuration — **Claude Haiku 4.5 at `TOP_K=8`** — and scored by two
+independent methods:
 
-| Metric | Result |
-|---|---|
-| **Pass rate** | **20/21 — 95.2%** |
-| **Hallucination rate** | **0.0%** — never answered an unanswerable question |
-| Single-document lookups | 15/15 |
-| Cross-document synthesis | 2/3 |
-| Correct abstentions | 3/3 |
+| Metric | `facts` scorer | `judge` scorer |
+|---|---|---|
+| **Pass rate** | **21/21 — 100%** | **21/21 — 100%** |
+| **Hallucination rate** | **0.0%** | **0.0%** |
+| Single-document lookups | 15/15 | 15/15 |
+| Cross-document synthesis | 3/3 | 3/3 |
+| Correct abstentions | 3/3 | 3/3 |
 
-The one failure is real and left visible rather than tuned away: on a three-part
-synthesis question the model gets the escalation rule right but omits the
-postmortem deadline. Every failure in the report quotes the full retrieved
-context, so the next person can tell a retrieval problem from a generation one.
+The two scorers share no machinery — one checks required facts by string
+matching, the other asks Claude for a 1–5 grade — so agreeing at 100% is
+meaningful corroboration rather than one number reported twice.
 
-**The committed baseline was run against a local model (`phi4` via Ollama), not
-Claude**, because the machine it was built on had no API key. Claude Haiku 4.5 is
-still the configured default. That the harness discriminates between models is the
-point of having it: `qwen2.5-coder:7b` scored 85.7% on the same set, failing by
-misreading a markdown SLA table.
+The harness discriminates between models, which is the point of having it. On the
+identical question set:
+
+| Model | Pass rate | Where it failed |
+|---|---|---|
+| **Claude Haiku 4.5** (default) | **100%** | — |
+| `phi4` (14B, local) | 95.2% | Dropped the postmortem deadline on a 3-part question |
+| `qwen2.5-coder:7b` (local) | 85.7% | Misread a markdown SLA table; declined a question it had the context for |
 
 ### What the eval harness actually changed
 
-An eval you don't act on is decoration. Three things in this repo exist because
-the harness found them:
+An eval you don't act on is decoration. Five things in this repo exist because the
+harness found them — and two were bugs in the harness itself, which is exactly the
+sort of thing that stays invisible until you run the numbers and disbelieve them:
 
 1. **The scorer was replaced.** The first version scored answers by embedding
    similarity against the expected answer. Measuring it showed correct answers
@@ -191,6 +212,24 @@ the harness found them:
 3. **Ollama's temperature was pinned to 0.** Its 0.8 default is tuned for
    open-ended chat; for extraction from supplied text it showed up as facts
    silently dropped between runs, and made eval runs unreproducible.
+
+4. **`.env.example` had drifted from the code.** `TOP_K` was raised to 8 in
+   `config.py` but left at 5 in the template — and since `.env` is copied from it,
+   **anyone following the setup instructions silently got the old value**, undoing
+   fix #2 without any error. It surfaced as a synthesis question failing on Claude
+   that had passed on a weaker local model, which made no sense until the
+   effective config was checked. A default that only applies when nobody
+   configures anything is not a default.
+
+5. **The LLM judge was parsing its own output wrongly.** The judge was asked for
+   JSON; two separate parse failures followed. First, trailing prose after the
+   object broke a first-`{`-to-last-`}` slice. Then, once that was fixed, the
+   grader's reasoning quoted the answer it was grading — unescaped quotes inside a
+   JSON string. Both scored 0 and appeared in the report as *model* failures,
+   which is the most misleading way to lose a result. Fixed by dropping JSON for
+   `SCORE:` / `REASON:` lines, which punctuation cannot break. A grader that can
+   fail in a way that looks like the thing it grades failing is worse than no
+   grader.
 
 ## Cost
 
@@ -244,12 +283,18 @@ OLLAMA_MODEL=phi4
 Then build the index and start both processes:
 
 ```bash
-python -m rag.ingest                      # 16 documents -> 129 chunks, ~30s first run
-uvicorn rag.api:app --reload              # terminal 1 — API on :8000
-streamlit run app/streamlit_app.py        # terminal 2 — UI on :8501
+python -m rag.ingest                             # 16 documents -> 129 chunks
+python -m uvicorn rag.api:app --reload           # terminal 1 — API on :8000
+python -m streamlit run app/streamlit_app.py     # terminal 2 — UI on :8501
 ```
 
 The first ingest downloads the ~90 MB embedding model. After that it is offline.
+
+> **Use `python -m`.** `pip` installs `streamlit.exe` and `uvicorn.exe` into
+> Python's `Scripts/` directory, which is frequently not on `PATH` on Windows — so
+> a bare `streamlit run ...` fails with *command not found* even though the package
+> is installed correctly. `python -m streamlit` invokes the same entry point
+> through the interpreter you just installed into, and works regardless of `PATH`.
 
 ### Check retrieval without spending anything
 
@@ -299,7 +344,8 @@ python -m eval.run_eval --scorer judge    # Claude grades each answer, ~$0.11
 ```
 
 Both write a timestamped markdown report to `eval/reports/` and exit non-zero if
-anything failed, so either works as a CI gate.
+anything failed, so either works as a CI gate. Running both is worthwhile: they
+share no machinery, so agreement between them is real corroboration.
 
 - **`facts`** checks that the facts listed in each question's `must_include` appear
   in the answer. Deterministic, instant, free, reproducible by anyone.
@@ -419,6 +465,14 @@ measured properly.
   need a loader, and tables split awkwardly at any chunk size.
 - **The abstention wording is matched loosely.** A model that declines in its own
   words rather than the specified sentence may be recorded as having answered.
+- **The eval set is small.** 21 questions over 16 documents is enough to catch
+  regressions and compare models, but 100% on it does not mean 100% on a real
+  corpus of thousands of documents. Treat it as a smoke test with teeth, not proof
+  of correctness.
+- **Fact-coverage scoring matches substrings.** It cannot tell a correct paraphrase
+  from a missing fact unless the phrasing is listed in `must_include`; one such gap
+  was found and fixed while grading Claude. The `judge` scorer exists to cover
+  exactly this blind spot, which is why running both matters.
 
 ## Tech stack
 

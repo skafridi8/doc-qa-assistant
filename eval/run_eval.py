@@ -39,6 +39,9 @@ from rag.pipeline import AskResult, RagPipeline
 FACT_COVERAGE_PASS = 1.0
 JUDGE_PASS_SCORE = 3  # on a 1-5 scale
 
+_JUDGE_SCORE = re.compile(r"SCORE:\s*([1-5])", re.IGNORECASE)
+_JUDGE_REASON = re.compile(r"REASON:\s*(.+)", re.IGNORECASE)
+
 JUDGE_SYSTEM = """You are grading a document Q&A assistant. You will be given a \
 question, the expected answer, and the assistant's actual answer.
 
@@ -57,7 +60,10 @@ citation markers like [1] are all fine. Penalise a stated fact that is wrong far
 more heavily than one that is missing -- a confident wrong answer is the worst \
 outcome for this system.
 
-Reply with JSON only: {"score": <1-5>, "reasoning": "<one sentence>"}"""
+Reply in exactly this format, nothing else:
+
+SCORE: <1-5>
+REASON: <one sentence>"""
 
 
 @dataclass
@@ -240,16 +246,20 @@ def score_judge(case: EvalCase, result: AskResult, judge) -> tuple[bool, float, 
     except LLMError as exc:
         return False, 0.0, f"Judge call failed: {exc}", []
 
-    # Models occasionally wrap JSON in a fenced block despite being asked not to.
-    if raw.startswith("```"):
-        raw = raw.split("```")[1].removeprefix("json").strip()
+    # Line format rather than JSON, deliberately. Asking a model for raw JSON puts
+    # its free-text reasoning inside a quoted string, so any quotation mark it uses
+    # -- and a grader explaining itself quotes the answer constantly -- produces
+    # invalid JSON. Both failure modes were observed here: trailing prose after the
+    # object, then unescaped inner quotes. A parse error scores 0 and shows up in
+    # the report as a model failure, which is the most misleading way to lose a
+    # result. SCORE:/REASON: lines cannot be broken by punctuation.
+    match = _JUDGE_SCORE.search(raw)
+    if not match:
+        return False, 0.0, f"Could not parse judge response: {raw[:120]}", []
 
-    try:
-        verdict = json.loads(raw[raw.index("{") : raw.rindex("}") + 1])
-        score = float(verdict["score"])
-        reasoning = str(verdict.get("reasoning", "")).strip()
-    except (ValueError, KeyError) as exc:
-        return False, 0.0, f"Could not parse judge response ({exc}): {raw[:120]}", []
+    score = float(match.group(1))
+    reason_match = _JUDGE_REASON.search(raw)
+    reasoning = reason_match.group(1).strip() if reason_match else ""
 
     return score >= JUDGE_PASS_SCORE, score, reasoning, []
 
